@@ -1,6 +1,7 @@
 #define UNICODE
 #define _UNICODE
 #include <windows.h>
+#include <windowsx.h>
 #include <string>
 #include <algorithm>
 static HBRUSH bg=nullptr;static HWND searchBox=nullptr;static int selectedNav=0;
