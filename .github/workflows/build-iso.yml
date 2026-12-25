@@ -1,163 +1,114 @@
-name: Build Nova OS ISO
+name: Build Nova OS on LiberNT
 
 on:
   workflow_dispatch:
   push:
     paths:
       - ".github/workflows/build-iso.yml"
-      - "apps/nova-shell/**"
-      - "apps/nova-disk-management/**"
-      - "apps/nova-boot-icon-changer/**"
       - "README.md"
+      - "apps/nova-boot-icon-changer/**"
   pull_request:
     paths:
       - ".github/workflows/build-iso.yml"
-      - "apps/nova-shell/**"
-      - "apps/nova-disk-management/**"
-      - "apps/nova-boot-icon-changer/**"
       - "README.md"
+      - "apps/nova-boot-icon-changer/**"
 
 permissions:
   contents: read
 
 jobs:
   build:
-    name: Build Nova-integrated ReactOS AMD64 ISO
-    runs-on: windows-2022
+    name: Build LiberNT AMD64 installation ISO
+    runs-on: ubuntu-24.04
     timeout-minutes: 330
     steps:
-      - name: Check out Nova OS
+      - name: Check out Nova OS configuration
         uses: actions/checkout@v4
 
-      - name: Build Nova desktop shell and utilities
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = "Stop"
-          foreach ($name in @("nova-shell", "nova-disk-management", "nova-boot-icon-changer")) {
-            cmake -S "apps/$name" -B "build-nova/$name" -A x64
-            if ($LASTEXITCODE -ne 0) { throw "Nova configure failed: $name" }
-            cmake --build "build-nova/$name" --config Release --parallel
-            if ($LASTEXITCODE -ne 0) { throw "Nova build failed: $name" }
-            $exe = Get-ChildItem "build-nova/$name" -Filter "$name.exe" -File -Recurse |
-              Where-Object { $_.FullName -match '[\\/]Release[\\/]' } | Select-Object -First 1
-            if (-not $exe) { throw "Nova executable missing: $name.exe" }
-            Copy-Item $exe.FullName "build-nova/$name.exe" -Force
-          }
-
-      - name: Check out pinned ReactOS source
+      - name: Check out pinned LiberNT source
         uses: actions/checkout@v4
         with:
-          repository: reactos/reactos
-          ref: 1a3f374a7afc72d3ccccf9e5ee242532a747b69e
-          path: reactos
+          repository: LiberNT/LiberNT
+          ref: dfaa8083c3f834c047bec75366ca5ef6d845cea6
+          path: libernt
 
-      - name: Integrate Nova shell into ReactOS boot image
-        shell: pwsh
+      - name: Install host build tools
+        shell: bash
         run: |
-          $ErrorActionPreference = "Stop"
-          $bootdata = Join-Path $env:GITHUB_WORKSPACE "reactos\boot\bootdata"
-          foreach ($name in @("nova-shell", "nova-disk-management", "nova-boot-icon-changer")) {
-            Copy-Item "build-nova/$name.exe" (Join-Path $bootdata "$name.exe") -Force
-          }
-          $cmakeFile = Join-Path $bootdata "CMakeLists.txt"
-          $cmakeText = Get-Content $cmakeFile -Raw
-          if ($cmakeText -notmatch "nova-shell\.exe") {
-            $novaEntries = @'
-          # Nova OS desktop shell and utilities
-          add_cd_file(FILE ${CMAKE_CURRENT_SOURCE_DIR}/nova-shell.exe DESTINATION reactos/system32 NO_CAB FOR bootcd)
-          add_cd_file(FILE ${CMAKE_CURRENT_SOURCE_DIR}/nova-disk-management.exe DESTINATION reactos/system32 NO_CAB FOR bootcd)
-          add_cd_file(FILE ${CMAKE_CURRENT_SOURCE_DIR}/nova-boot-icon-changer.exe DESTINATION reactos/system32 NO_CAB FOR bootcd)
-          '@
-            Set-Content -Path $cmakeFile -Value ($cmakeText + "`n" + $novaEntries) -Encoding utf8
-          }
-          $hive = Join-Path $bootdata "hivedef.inf"
-          $hiveText = Get-Content $hive -Raw
-          $old = ';HKCU,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon","Shell",0x00020000,"%SystemRoot%\explorer.exe"'
-          $new = 'HKCU,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon","Shell",0x00020000,"%SystemRoot%\system32\nova-shell.exe"'
-          if (-not $hiveText.Contains($old)) { throw "Could not locate default Winlogon shell setting in hivedef.inf." }
-          $hiveText = $hiveText.Replace($old, $new)
-          Set-Content -Path $hive -Value $hiveText -Encoding utf8
-          if (-not (Select-String -Path $hive -Pattern 'system32\\nova-shell\.exe' -Quiet)) { throw "Nova shell registry integration was not applied." }
-          Write-Host "Nova shell and utilities registered for the ReactOS BootCD."
+          set -euo pipefail
+          for attempt in 1 2 3 4; do
+            if sudo apt-get update && sudo apt-get install -y \
+              cmake ninja-build flex bison ccache wget xz-utils tar curl \
+              python3-mako python3-yaml python3-packaging glslang-tools msitools; then
+              break
+            fi
+            if [ "$attempt" -eq 4 ]; then exit 1; fi
+            sleep $((30 * attempt))
+          done
 
-      - name: Set up MSVC x64
-        uses: ilammy/msvc-dev-cmd@v1
-        with:
-          arch: x64
-
-      - name: Install build tools
-        shell: pwsh
+      - name: Install LiberNT RosBE toolchain
+        shell: bash
         run: |
-          choco install ninja 7zip msys2 -y --no-progress
-          ninja --version
-          $ninja = (Get-Command ninja -ErrorAction Stop).Source
-          "NINJA_EXE=$ninja" | Add-Content $env:GITHUB_ENV
-          7z
-          $msys = if (Test-Path "C:\tools\msys64\usr\bin\pacman.exe") { "C:\tools\msys64" } else { "C:\msys64" }
-          $pacman = Join-Path $msys "usr\bin\pacman.exe"
-          if (-not (Test-Path $pacman)) { throw "MSYS2 pacman was not found after installation." }
-          & $pacman -Sy --noconfirm m4
-          if ($LASTEXITCODE -ne 0) { throw "Could not install GNU M4 through MSYS2." }
-          Add-Content $env:GITHUB_PATH (Join-Path $msys "usr\bin")
-          m4 --version
+          set -euo pipefail
+          curl -fsSL https://raw.githubusercontent.com/LiberNT/libernt-build-toolchain/main/rosbe-unix-bootstrap.sh -o "$RUNNER_TEMP/rosbe-bootstrap.sh"
+          for attempt in 1 2 3 4; do
+            if sh "$RUNNER_TEMP/rosbe-bootstrap.sh"; then
+              break
+            fi
+            if [ "$attempt" -eq 4 ]; then exit 1; fi
+            sleep $((60 * attempt))
+          done
 
-      - name: Install Flex and Bison
-        shell: pwsh
+      - name: Configure LiberNT AMD64 Release
+        shell: bash
+        working-directory: libernt
         run: |
-          $archive = Join-Path $env:RUNNER_TEMP "flexbison.7z"
-          Invoke-WebRequest "https://svn.reactos.org/storage/vperevertkin/flexbison.7z" -OutFile $archive
-          7z x $archive "-o$env:RUNNER_TEMP\flexbison" -y
-          $root = Join-Path $env:RUNNER_TEMP "flexbison"
-          $flex = Get-ChildItem $root -File -Recurse | Where-Object { $_.Name -in @("flex.exe", "win_flex.exe") } | Select-Object -First 1
-          $bison = Get-ChildItem $root -File -Recurse | Where-Object { $_.Name -in @("bison.exe", "win_bison.exe") } | Select-Object -First 1
-          $m4 = Get-ChildItem $root -Filter "m4sugar.m4" -File -Recurse | Select-Object -First 1
-          if (-not $flex -or -not $bison -or -not $m4) { throw "Flex/Bison executable or Bison m4 support files are missing." }
-          # This bundled Bison build has a RosBE data directory compiled into it.
-          $bisonData = Split-Path $m4.DirectoryName -Parent
-          $rosbeData = "C:\build\RosBE\share\bison"
-          New-Item -ItemType Directory -Force -Path $rosbeData | Out-Null
-          Copy-Item (Join-Path $bisonData "*") $rosbeData -Recurse -Force
-          foreach ($dir in @($flex.DirectoryName, $bison.DirectoryName) | Select-Object -Unique) { Add-Content $env:GITHUB_PATH $dir }
-          # Override the data directory compiled into this legacy Bison binary.
-          "BISON_PKGDATADIR=$bisonData" | Add-Content $env:GITHUB_ENV
-          if (-not (Test-Path "C:\build\RosBE\share\bison\m4sugar\m4sugar.m4")) { throw "Bison support files were not installed at the expected RosBE path." }
+          set -euo pipefail
+          source "$HOME/.local/opt/rosbe/rosbe-env.sh"
+          ./configure.sh --release --clang -a amd64 \
+            -DBOOTLOADER_DEBUG_PORT=FILE \
+            -DREACTOS_TARGET_NT=0xA00 \
+            -DENABLE_CCACHE=1 \
+            -DENABLE_LNTWEB=ON
+          echo "OUTDIR=output-Clang-amd64-release" >> "$GITHUB_ENV"
 
-      - name: Configure ReactOS AMD64
-        shell: pwsh
+      - name: Build LiberNT submodules
+        shell: bash
+        working-directory: libernt
         run: |
-          $toolchain = Join-Path $env:GITHUB_WORKSPACE "reactos\toolchain-msvc.cmake"
-          if (-not (Test-Path $toolchain)) { throw "ReactOS MSVC toolchain file missing." }
-          cmake -S reactos -B build -G Ninja -DCMAKE_TOOLCHAIN_FILE:FILEPATH="$toolchain" -DCMAKE_MAKE_PROGRAM:FILEPATH="$env:NINJA_EXE" -DARCH:STRING=amd64 -DCMAKE_BUILD_TYPE=Debug -DDLL_EXPORT_VERSION=0x502 -DENABLE_ROSTESTS=1 -DENABLE_ROSAPPS=1
-          if ($LASTEXITCODE -ne 0) { throw "ReactOS configure failed." }
+          set -euo pipefail
+          source "$HOME/.local/opt/rosbe/rosbe-env.sh"
+          ninja -C "$OUTDIR" submodules
 
-      - name: Build ReactOS
-        shell: pwsh
+      - name: Build LiberNT installation ISO
+        shell: bash
+        working-directory: libernt
         run: |
-          cmake --build build -- -k0
-          if ($LASTEXITCODE -ne 0) { throw "ReactOS build failed." }
+          set -euo pipefail
+          source "$HOME/.local/opt/rosbe/rosbe-env.sh"
+          ninja -C "$OUTDIR" liberntiso -k0
 
-      - name: Create Nova OS bootable ISO
-        shell: pwsh
+      - name: Verify ISO and create checksum
+        shell: bash
+        working-directory: libernt
         run: |
-          cmake --build build --target bootcd
-          if ($LASTEXITCODE -ne 0) { throw "BootCD packaging failed." }
+          set -euo pipefail
+          ISO="$(find "$OUTDIR" -type f -name 'LiberNT.iso' -print -quit)"
+          if [ -z "$ISO" ]; then
+            echo "LiberNT.iso was not produced." >&2
+            exit 1
+          fi
+          sha256sum "$ISO" | tee "$ISO.sha256"
+          echo "ISO_PATH=$ISO" >> "$GITHUB_ENV"
+          echo "CHECKSUM_PATH=$ISO.sha256" >> "$GITHUB_ENV"
 
-      - name: Verify ISO and create SHA256
-        shell: pwsh
-        run: |
-          $iso = Get-ChildItem build -Filter bootcd.iso -Recurse | Select-Object -First 1
-          if (-not $iso) { throw "bootcd.iso was not produced." }
-          Get-FileHash $iso.FullName -Algorithm SHA256 | ForEach-Object { "$($_.Hash)  bootcd.iso" } | Set-Content "$($iso.DirectoryName)\bootcd.iso.sha256"
-          "ISO_PATH=$($iso.FullName)" | Add-Content $env:GITHUB_ENV
-          "ISO_DIR=$($iso.DirectoryName)" | Add-Content $env:GITHUB_ENV
-
-      - name: Upload Nova OS ISO and checksum
+      - name: Upload LiberNT-based Nova OS ISO
         uses: actions/upload-artifact@v4
         with:
-          name: nova-os-amd64-iso
+          name: nova-os-libernt-amd64-iso
           path: |
-            ${{ env.ISO_PATH }}
-            ${{ env.ISO_DIR }}/bootcd.iso.sha256
+            libernt/${{ env.ISO_PATH }}
+            libernt/${{ env.CHECKSUM_PATH }}
           if-no-files-found: error
           retention-days: 14
 
@@ -165,9 +116,9 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: nova-os-iso-build-logs
+          name: nova-os-libernt-build-diagnostics
           path: |
-            build/CMakeCache.txt
-            build/build.ninja
+            libernt/output-Clang-amd64-release/CMakeCache.txt
+            libernt/output-Clang-amd64-release/build.ninja
           if-no-files-found: ignore
           retention-days: 14
