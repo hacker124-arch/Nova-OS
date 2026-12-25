@@ -1,46 +1,49 @@
 # Nova OS
 
-Nova OS is a 64-bit x86_64 operating-system project based on the ReactOS codebase.
+Nova OS is an AMD64 operating-system project built directly on the upstream [LiberNT](https://github.com/LiberNT/LiberNT) source tree.
 
-The project aims to provide a ReactOS-derived operating system with Nova branding, a custom desktop shell, and native utilities. The operating-system build uses upstream ReactOS source; Nova applications are maintained separately in this repository.
+LiberNT is an actively developed, free NT operating system with its own kernel, HAL, drivers, boot infrastructure, user-mode components and desktop environment. Nova uses LiberNT as its operating-system base rather than checking out ReactOS separately.
+
+## Current direction
+
+- **Base:** LiberNT
+- **Architecture:** AMD64 / x86_64
+- **Build:** LiberNT RosBE toolchain, CMake and Ninja
+- **ISO target:** `ninja liberntiso`
+- **Nova standalone application:** Boot Icon Changer only
+- **Desktop and Start menu:** supplied by the LiberNT desktop environment; the removed Nova prototype shell is not used.
 
 ## Repository layout
 
 ```text
 Nova-OS/
-├── README.md
+├── apps/
+│   └── nova-boot-icon-changer/
 └── .github/
     └── workflows/
         ├── build-iso.yml
-        ├── build-nova-shell.yml
-        ├── build-nova-terminal.yml
-        ├── build-nova-store.yml
-        ├── build-nova-disk-management.yml
-        └── build-nova-boot-icon-changer.yml
+        └── build-nova-programs.yml
 ```
 
-## Build source
+## Pinned operating-system source
 
-- Upstream: [reactos/reactos](https://github.com/reactos/reactos)
-- Pinned source revision: `1a3f374a7afc72d3ccccf9e5ee242532a747b69e`
-- Target: AMD64 / x86_64
-- ISO workflow: `.github/workflows/build-iso.yml`
+- Upstream repository: [LiberNT/LiberNT](https://github.com/LiberNT/LiberNT)
+- Pinned revision: `dfaa8083c3f834c047bec75366ca5ef6d845cea6`
+- Build workflow: `.github/workflows/build-iso.yml`
+- Output artifact: `nova-os-libernt-amd64-iso`
 
-The ISO workflow checks out the pinned ReactOS revision and builds its bootable installation ISO using CMake and Ninja.
+The ISO workflow uses LiberNT's documented RosBE bootstrap, configures an AMD64 Release build, builds the required submodules, and runs the upstream `liberntiso` target. It also uploads a SHA-256 checksum and build diagnostics.
 
-## Nova applications
+## Nova Boot Icon Changer
 
-Independent workflows are provided for Nova Shell, Nova Terminal, Nova Store, Nova Disk Management, and Nova Boot Icon Changer. Each expects a real CMake project under `apps/<application-name>/CMakeLists.txt`. Until that source exists, its workflow reports the application as not yet available and does not create a placeholder executable.
+The only Nova application retained in this repository is `apps/nova-boot-icon-changer`. Its Windows x64 build is produced separately by `.github/workflows/build-nova-programs.yml`.
 
-## Milestones
+The application is currently distributed as a standalone executable. Embedding it into LiberNT's installed desktop and connecting it to the actual boot configuration remains separate integration work.
 
-1. Build and boot an unmodified AMD64 ReactOS baseline.
-2. Verify BIOS and UEFI boot.
-3. Add Nova branding and the Nova desktop shell.
-4. Implement the Nova applications.
-5. Add and validate VMware guest integration.
-6. Investigate and implement WoW64 support.
+## Important
+
+LiberNT is actively developed and its own project labels its published builds as pre-releases for testing. Test Nova OS images in a virtual machine before considering any physical installation.
 
 ## Licensing
 
-ReactOS is licensed under GNU GPL version 2. Preserve applicable upstream copyright and license notices when redistributing modified source or binaries. Nova-specific files should carry their own appropriate license notices.
+LiberNT is licensed under GPL-3.0, while inherited files retain their original licenses. Preserve upstream notices and comply with the applicable licenses when redistributing modified source or binaries. Nova-specific code should retain its own license notice.
