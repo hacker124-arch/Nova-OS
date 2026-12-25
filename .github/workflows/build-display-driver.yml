@@ -51,7 +51,7 @@ jobs:
           set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y cmake ninja-build flex bison ccache wget xz-utils tar curl \
-            python3-mako python3-yaml python3-packaging glslang-tools msitools
+            python3-mako python3-yaml python3-packaging glslang-tools msitools genisoimage
 
       - name: Install LiberNT RosBE toolchain
         shell: bash
@@ -107,6 +107,37 @@ jobs:
           mkdir -p ../display-driver-output
           cp "$DRIVER" ../display-driver-output/
           sha256sum ../display-driver-output/vmx_svga.sys | tee ../display-driver-output/SHA256SUMS.txt
+
+      - name: Package driver as an ISO data disc
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p display-driver-iso
+          cp display-driver-output/vmx_svga.sys display-driver-iso/
+          cp display-driver-output/SHA256SUMS.txt display-driver-iso/
+          cat > display-driver-iso/README.txt <<'EOF'
+          Nova OS VMware SVGA display driver build
+          Architecture: AMD64
+          File: vmx_svga.sys
+
+          IMPORTANT:
+          This is an experimental build of an incomplete ReactOS-derived
+          reference miniport. Successful compilation does not prove that
+          it is safe or functional on LiberNT. Do not install it on a
+          production system or replace the working display driver.
+          A compatible INF, installation configuration, and runtime testing
+          are still required.
+          EOF
+          genisoimage -quiet -J -R -V NOVA_VMX_SVGA -o nova-vmware-display-driver-amd64.iso display-driver-iso/
+          sha256sum nova-vmware-display-driver-amd64.iso | tee display-driver-output/ISO-SHA256SUMS.txt
+
+      - name: Upload driver ISO
+        uses: actions/upload-artifact@v4
+        with:
+          name: nova-vmware-display-driver-iso-amd64
+          path: nova-vmware-display-driver-amd64.iso
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Upload compiled driver
         uses: actions/upload-artifact@v4
