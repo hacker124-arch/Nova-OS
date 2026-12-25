@@ -88,11 +88,17 @@ jobs:
       - name: Install build tools
         shell: pwsh
         run: |
-          choco install ninja 7zip m4 -y --no-progress
+          choco install ninja 7zip msys2 -y --no-progress
           ninja --version
           $ninja = (Get-Command ninja -ErrorAction Stop).Source
           "NINJA_EXE=$ninja" | Add-Content $env:GITHUB_ENV
           7z
+          $msys = if (Test-Path "C:\tools\msys64\usr\bin\pacman.exe") { "C:\tools\msys64" } else { "C:\msys64" }
+          $pacman = Join-Path $msys "usr\bin\pacman.exe"
+          if (-not (Test-Path $pacman)) { throw "MSYS2 pacman was not found after installation." }
+          & $pacman -Sy --noconfirm m4
+          if ($LASTEXITCODE -ne 0) { throw "Could not install GNU M4 through MSYS2." }
+          Add-Content $env:GITHUB_PATH (Join-Path $msys "usr\bin")
           m4 --version
 
       - name: Install Flex and Bison
