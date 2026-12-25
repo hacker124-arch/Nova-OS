@@ -68,6 +68,8 @@ jobs:
           DEST="libernt/subsystems/win/win32k/drivers/miniport/vmx_svga"
           mkdir -p "$DEST"
           cp reactos-reference/win32ss/drivers/miniport/vmx_svga/* "$DEST/"
+          # LiberNT renamed the shared version resource include.
+          sed -i 's#<reactos/version.rc>#<libernt/version.rc>#' "$DEST/vmx_svga.rc"
           printf '\nadd_subdirectory(vmx_svga)\n' >> \
             libernt/subsystems/win/win32k/drivers/miniport/CMakeLists.txt
 
