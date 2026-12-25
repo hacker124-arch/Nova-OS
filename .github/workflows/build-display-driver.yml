@@ -1,0 +1,126 @@
+name: Build Nova Display Driver
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - nova/reactos-milestone-1
+    paths:
+      - ".github/workflows/build-display-driver.yml"
+      - "drivers/nova-display/**"
+  pull_request:
+    paths:
+      - ".github/workflows/build-display-driver.yml"
+      - "drivers/nova-display/**"
+
+permissions:
+  contents: read
+
+jobs:
+  build-display-driver:
+    name: Compile VMware SVGA miniport (AMD64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+
+    steps:
+      - name: Check out Nova OS
+        uses: actions/checkout@v4
+        with:
+          ref: nova/reactos-milestone-1
+
+      - name: Check out pinned LiberNT source
+        uses: actions/checkout@v4
+        with:
+          repository: LiberNT/LiberNT
+          ref: dfaa8083c3f834c047bec75366ca5ef6d845cea6
+          path: libernt
+
+      - name: Check out pinned ReactOS VMware miniport reference
+        uses: actions/checkout@v4
+        with:
+          repository: reactos/reactos
+          ref: 1a3f374a7afc72d3ccccf9e5ee242532a747b69e
+          path: reactos-reference
+          sparse-checkout: |
+            win32ss/drivers/miniport/vmx_svga
+          sparse-checkout-cone-mode: true
+
+      - name: Install host build tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build flex bison ccache wget xz-utils tar curl \
+            python3-mako python3-yaml python3-packaging glslang-tools msitools
+
+      - name: Install LiberNT RosBE toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL https://raw.githubusercontent.com/LiberNT/libernt-build-toolchain/main/rosbe-unix-bootstrap.sh \
+            -o "$RUNNER_TEMP/rosbe-bootstrap.sh"
+          sh "$RUNNER_TEMP/rosbe-bootstrap.sh"
+
+      - name: Stage VMware miniport in the LiberNT source tree
+        shell: bash
+        run: |
+          set -euo pipefail
+          DEST="libernt/subsystems/win/win32k/drivers/miniport/vmx_svga"
+          mkdir -p "$DEST"
+          cp reactos-reference/win32ss/drivers/miniport/vmx_svga/* "$DEST/"
+          printf '\nadd_subdirectory(vmx_svga)\n' >> \
+            libernt/subsystems/win/win32k/drivers/miniport/CMakeLists.txt
+
+          cat > "$DEST/CMakeLists.txt" <<'EOF'
+          add_library(vmx_svga MODULE vmx_svga.c vmx_svga.rc)
+          set_module_type(vmx_svga kernelmodedriver)
+          add_importlibs(vmx_svga ntoskrnl videoprt)
+          EOF
+
+      - name: Configure LiberNT AMD64 Release
+        shell: bash
+        working-directory: libernt
+        run: |
+          set -euo pipefail
+          source "$HOME/.local/opt/rosbe/rosbe-env.sh"
+          ./configure.sh --release --clang -a amd64 \
+            -DBOOTLOADER_DEBUG_PORT=FILE \
+            -DREACTOS_TARGET_NT=0xA00 \
+            -DENABLE_CCACHE=1
+          echo "OUTDIR=output-Clang-amd64-release" >> "$GITHUB_ENV"
+
+      - name: Compile VMware SVGA miniport
+        shell: bash
+        working-directory: libernt
+        run: |
+          set -euo pipefail
+          source "$HOME/.local/opt/rosbe/rosbe-env.sh"
+          ninja -C "$OUTDIR" vmx_svga
+
+          DRIVER="$(find "$OUTDIR" -type f -iname 'vmx_svga.sys' -print -quit)"
+          if [ -z "$DRIVER" ]; then
+            echo "Build completed but vmx_svga.sys was not found." >&2
+            exit 1
+          fi
+          mkdir -p ../display-driver-output
+          cp "$DRIVER" ../display-driver-output/
+          sha256sum ../display-driver-output/vmx_svga.sys | tee ../display-driver-output/SHA256SUMS.txt
+
+      - name: Upload compiled driver
+        uses: actions/upload-artifact@v4
+        with:
+          name: nova-vmware-display-driver-amd64
+          path: display-driver-output/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload build diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nova-display-driver-build-diagnostics
+          path: |
+            libernt/output-Clang-amd64-release/CMakeCache.txt
+            libernt/output-Clang-amd64-release/build.ninja
+          if-no-files-found: ignore
+          retention-days: 14
