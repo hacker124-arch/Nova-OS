@@ -1,0 +1,70 @@
+name: Build Nova Disk Management
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "apps/nova-disk-management/**"
+      - ".github/workflows/build-nova-disk-management.yml"
+  pull_request:
+    paths:
+      - "apps/nova-disk-management/**"
+      - ".github/workflows/build-nova-disk-management.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build Nova Disk Management
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Check whether source exists
+        id: source
+        shell: pwsh
+        run: |
+          $project = "apps/nova-disk-management/CMakeLists.txt"
+          if (Test-Path $project) {
+            "available=true" | Add-Content $env:GITHUB_OUTPUT
+          } else {
+            "available=false" | Add-Content $env:GITHUB_OUTPUT
+            Write-Host "Application source is not present yet: $project"
+          }
+
+      - name: Set up MSVC x64
+        if: steps.source.outputs.available == 'true'
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+          toolset: 14.3
+
+      - name: Configure
+        if: steps.source.outputs.available == 'true'
+        shell: pwsh
+        run: cmake -S "apps/nova-disk-management" -B "build/nova-disk-management" -A x64
+
+      - name: Build
+        if: steps.source.outputs.available == 'true'
+        shell: pwsh
+        run: cmake --build "build/nova-disk-management" --config Release --parallel
+
+      - name: Verify executable
+        if: steps.source.outputs.available == 'true'
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem "build/nova-disk-management" -Filter *.exe -Recurse | Where-Object { $_.FullName -match "[\\/]Release[\\/]" } | Select-Object -First 1
+          if (-not $exe) { throw "No Release executable was produced." }
+          "APP_EXE=$($exe.FullName)" | Add-Content $env:GITHUB_ENV
+
+      - name: Upload executable
+        if: steps.source.outputs.available == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: nova-disk-management-windows-x64
+          path: ${{ env.APP_EXE }}
+          if-no-files-found: error
+          retention-days: 14
