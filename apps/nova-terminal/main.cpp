@@ -20,7 +20,7 @@ case WM_CREATE:
  outputBox=CreateWindowExW(0,L"EDIT",L"Nova Terminal 0.2\r\nNova OS command interface\r\nType help to see available commands.\r\n\r\n",WS_CHILD|WS_VISIBLE|WS_VSCROLL|ES_MULTILINE|ES_READONLY|ES_AUTOVSCROLL,20,58,700,390,w,(HMENU)10,0,0);
  inputBox=CreateWindowExW(0,L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_AUTOHSCROLL,20,465,600,38,w,(HMENU)11,0,0);
  HWND send=CreateWindowW(L"BUTTON",L"Run",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,635,465,85,38,w,(HMENU)12,0,0);SetWindowRgn(send,CreateRoundRectRgn(0,0,86,39,18,18),TRUE);
- SendMessageW(outputBox,WM_SETFONT,(WPARAM)uiFont,TRUE);SendMessageW(inputBox,WM_SETFONT,(WPARAM)uiFont,TRUE);SendMessageW(inputBox,EM_SETLIMITTEXT,8192,0);SetFocus(inputBox);return 0;
+ SetWindowRgn(outputBox,CreateRoundRectRgn(0,0,701,391,18,18),TRUE);SetWindowRgn(inputBox,CreateRoundRectRgn(0,0,601,39,16,16),TRUE);SendMessageW(outputBox,WM_SETFONT,(WPARAM)uiFont,TRUE);SendMessageW(inputBox,WM_SETFONT,(WPARAM)uiFont,TRUE);SendMessageW(inputBox,EM_SETLIMITTEXT,8192,0);SetFocus(inputBox);return 0;
 case WM_ERASEBKGND:return 1;
 case WM_PAINT:{PAINTSTRUCT ps;HDC dc=BeginPaint(w,&ps);RECT r;GetClientRect(w,&r);FillRect(dc,&r,background);SetBkMode(dc,TRANSPARENT);SetTextColor(dc,RGB(239,240,242));HFONT f=CreateFontW(18,0,0,0,FW_BOLD,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,L"Segoe UI");auto old=SelectObject(dc,f);TextOutW(dc,22,20,L"NOVA TERMINAL",13);SelectObject(dc,old);DeleteObject(f);EndPaint(w,&ps);return 0;}
 case WM_CTLCOLOREDIT:{HDC dc=(HDC)wp;SetTextColor(dc,RGB(235,237,239));SetBkColor(dc,RGB(51,54,59));static HBRUSH b=CreateSolidBrush(RGB(51,54,59));return (LRESULT)b;}
