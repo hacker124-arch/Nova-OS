@@ -1,6 +1,0 @@
-cmake_minimum_required(VERSION 3.20)
-project(NovaDiskManagement LANGUAGES CXX)
-add_executable(nova-disk-management WIN32 main.cpp)
-target_compile_features(nova-disk-management PRIVATE cxx_std_17)
-target_compile_definitions(nova-disk-management PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-target_link_libraries(nova-disk-management PRIVATE user32)
