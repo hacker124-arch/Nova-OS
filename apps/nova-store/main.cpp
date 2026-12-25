@@ -1,20 +1,21 @@
+#define UNICODE
+#define _UNICODE
 #include <windows.h>
-#include <commctrl.h>
-static HWND listBox; static HBRUSH themeBrush;
-static void addPackage(const wchar_t* name,const wchar_t* detail){int i=(int)SendMessageW(listBox,LB_ADDSTRING,0,(LPARAM)name);SendMessageW(listBox,LB_SETITEMDATA,i,(LPARAM)detail);}
-static LRESULT CALLBACK Proc(HWND w,UINT m,WPARAM wp,LPARAM lp){
- switch(m){
- case WM_CREATE:
-  themeBrush=CreateSolidBrush(RGB(48,50,54));
-  CreateWindowW(L"STATIC",L"NOVA STORE",WS_CHILD|WS_VISIBLE,20,16,400,34,w,0,0,0);
-  CreateWindowW(L"STATIC",L"Application catalog preview",WS_CHILD|WS_VISIBLE,22,48,400,22,w,0,0,0);
-  listBox=CreateWindowW(L"LISTBOX",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|LBS_NOTIFY|WS_VSCROLL,22,82,430,220,w,(HMENU)10,0,0);
-  addPackage(L"Nova Terminal",L"Command-line interface");addPackage(L"Nova Disk Management",L"View mounted volumes and free space");addPackage(L"Nova Boot Icon Changer",L"Preview boot artwork");
-  CreateWindowW(L"BUTTON",L"Package information",WS_CHILD|WS_VISIBLE,22,315,170,32,w,(HMENU)11,0,0);
-  CreateWindowW(L"STATIC",L"Install service is not connected in this preview.",WS_CHILD|WS_VISIBLE,205,320,360,24,w,(HMENU)12,0,0);return 0;
- case WM_CTLCOLORSTATIC:case WM_CTLCOLORBTN:case WM_CTLCOLOREDIT:case WM_CTLCOLORLISTBOX:{HDC dc=(HDC)wp;SetTextColor(dc,RGB(232,233,235));SetBkColor(dc,RGB(48,50,54));if(m==WM_CTLCOLORSTATIC)SetBkMode(dc,TRANSPARENT);return (LRESULT)themeBrush;}
- case WM_COMMAND:if(LOWORD(wp)==11){int i=(int)SendMessageW(listBox,LB_GETCURSEL,0,0);if(i!=LB_ERR){wchar_t name[256]{};SendMessageW(listBox,LB_GETTEXT,i,(LPARAM)name);MessageBoxW(w,name,L"Package selected",MB_OK|MB_ICONINFORMATION);}else MessageBoxW(w,L"Select a package first.",L"Nova Store",MB_OK);}return 0;
- case WM_DESTROY:if(themeBrush)DeleteObject(themeBrush);PostQuitMessage(0);return 0;
- }return DefWindowProcW(w,m,wp,lp);
-}
-int WINAPI wWinMain(HINSTANCE h,HINSTANCE,PWSTR,int show){INITCOMMONCONTROLSEX ic{sizeof(ic),ICC_STANDARD_CLASSES};InitCommonControlsEx(&ic);WNDCLASSW c{};c.lpfnWndProc=Proc;c.hInstance=h;c.lpszClassName=L"NovaStore";c.hCursor=LoadCursor(0,IDC_ARROW);c.hbrBackground=CreateSolidBrush(RGB(42,44,48));RegisterClassW(&c);HWND w=CreateWindowW(L"NovaStore",L"Nova Store",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,590,410,0,0,h,0);if(!w)return 1;ShowWindow(w,show);MSG msg{};while(GetMessageW(&msg,0,0,0)>0){TranslateMessage(&msg);DispatchMessageW(&msg);}return (int)msg.wParam;}
+#include <string>
+#include <algorithm>
+static HBRUSH bg=nullptr;static HWND searchBox=nullptr;static int selectedNav=0;
+struct App{const wchar_t* name;const wchar_t* subtitle;const wchar_t* description;COLORREF tile;};
+static App apps[]={{L"Nova Terminal",L"Tools  •  Productivity",L"A focused command-line workspace for Nova OS.",RGB(83,87,94)},{L"Nova Disk Management",L"System  •  Utilities",L"View connected drives and available storage.",RGB(103,106,111)},{L"Nova Boot Icon Changer",L"Personalization",L"Preview an icon for a future Nova boot experience.",RGB(73,77,83)}};
+static void roundControl(HWND h,int r){HRGN g=CreateRoundRectRgn(0,0,500,40,r*2,r*2);SetWindowRgn(h,g,TRUE);}
+static void text(HDC dc,int x,int y,const wchar_t* s,int size=16,COLORREF c=RGB(239,240,242),int weight=FW_NORMAL){HFONT f=CreateFontW(size,0,0,0,weight,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,L"Segoe UI");HFONT old=(HFONT)SelectObject(dc,f);SetBkMode(dc,TRANSPARENT);SetTextColor(dc,c);TextOutW(dc,x,y,s,lstrlenW(s));SelectObject(dc,old);DeleteObject(f);}
+static void rounded(HDC dc,int x,int y,int w,int h,int radius,COLORREF color){HBRUSH b=CreateSolidBrush(color);HPEN p=CreatePen(PS_SOLID,1,color);auto ob=SelectObject(dc,b);auto op=SelectObject(dc,p);RoundRect(dc,x,y,x+w,y+h,radius,radius);SelectObject(dc,ob);SelectObject(dc,op);DeleteObject(b);DeleteObject(p);}
+static void card(HDC dc,int i,int x,int y){rounded(dc,x,y,245,220,18,RGB(57,60,65));rounded(dc,x+16,y+16,54,54,14,apps[i].tile);text(dc,x+31,y+30,L"N",25,RGB(255,255,255),FW_BOLD);text(dc,x+16,y+86,apps[i].name,18,RGB(245,245,246),FW_SEMIBOLD);text(dc,x+16,y+116,apps[i].subtitle,12,RGB(183,186,190));text(dc,x+16,y+143,apps[i].description,12,RGB(215,217,220));rounded(dc,x+16,y+177,94,29,12,RGB(82,85,91));text(dc,x+37,y+183,L"View",12,RGB(255,255,255),FW_SEMIBOLD);}
+static LRESULT CALLBACK Proc(HWND w,UINT m,WPARAM wp,LPARAM lp){switch(m){
+case WM_CREATE:bg=CreateSolidBrush(RGB(42,44,48));searchBox=CreateWindowExW(0,L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_AUTOHSCROLL,275,22,460,36,w,(HMENU)20,0,0);roundControl(searchBox,12);return 0;
+case WM_ERASEBKGND:return 1;
+case WM_PAINT:{PAINTSTRUCT ps;HDC dc=BeginPaint(w,&ps);RECT r;GetClientRect(w,&r);FillRect(dc,&r,bg);rounded(dc,16,16,220,r.bottom-32,18,RGB(51,53,58));text(dc,38,34,L"NOVA STORE",22,RGB(245,246,247),FW_BOLD);text(dc,38,94,L"Discover",13,RGB(160,164,170),FW_SEMIBOLD);const wchar_t* nav[]={L"Home",L"Apps",L"Gaming",L"Library"};for(int i=0;i<4;i++){if(selectedNav==i)rounded(dc,28,121+i*45,194,36,10,RGB(78,81,87));text(dc,48,130+i*45,nav[i],15,RGB(235,236,238));}text(dc,275,82,L"Explore apps for your Nova PC",25,RGB(245,246,247),FW_BOLD);rounded(dc,275,126,690,175,20,RGB(66,69,75));text(dc,305,154,L"MEET YOUR NEXT FAVORITE APP",12,RGB(205,208,212),FW_BOLD);text(dc,305,187,L"Everything you need, in one place.",25,RGB(250,250,251),FW_BOLD);text(dc,305,226,L"Browse utilities and tools made for the Nova desktop.",14,RGB(224,226,229));rounded(dc,305,257,126,30,12,RGB(104,108,115));text(dc,330,264,L"Explore apps",13,RGB(255,255,255),FW_SEMIBOLD);text(dc,275,330,L"Featured apps",21,RGB(245,246,247),FW_BOLD);for(int i=0;i<3;i++)card(dc,i,275+i*235,372);EndPaint(w,&ps);return 0;}
+case WM_LBUTTONDOWN:{int x=GET_X_LPARAM(lp),y=GET_Y_LPARAM(lp);if(x>=28&&x<=222&&y>=121&&y<301){selectedNav=(y-121)/45;InvalidateRect(w,0,TRUE);return 0;}if(y>=372&&y<=592&&x>=275){int i=(x-275)/235;if(i>=0&&i<3){std::wstring msg=apps[i].name;msg+=L"\n\n";msg+=apps[i].description;msg+=L"\n\nInstallation is not available yet. The package service is still being built.";MessageBoxW(w,msg.c_str(),L"Nova Store",MB_OK|MB_ICONINFORMATION);return 0;}}return 0;}
+case WM_CTLCOLOREDIT:{HDC dc=(HDC)wp;SetTextColor(dc,RGB(245,246,247));SetBkColor(dc,RGB(62,65,71));static HBRUSH b=CreateSolidBrush(RGB(62,65,71));return (LRESULT)b;}
+case WM_COMMAND:if(LOWORD(wp)==20&&HIWORD(wp)==EN_CHANGE){InvalidateRect(w,0,FALSE);}return 0;
+case WM_DESTROY:if(bg)DeleteObject(bg);PostQuitMessage(0);return 0;}return DefWindowProcW(w,m,wp,lp);}
+int WINAPI wWinMain(HINSTANCE h,HINSTANCE,PWSTR,int show){WNDCLASSW c{};c.lpfnWndProc=Proc;c.hInstance=h;c.lpszClassName=L"NovaStore";c.hCursor=LoadCursor(0,IDC_ARROW);c.hbrBackground=(HBRUSH)(COLOR_WINDOW+1);RegisterClassW(&c);HWND w=CreateWindowW(L"NovaStore",L"Nova Store",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,1000,690,0,0,h,0);if(!w)return 1;ShowWindow(w,show);UpdateWindow(w);MSG msg{};while(GetMessageW(&msg,0,0,0)>0){TranslateMessage(&msg);DispatchMessageW(&msg);}return (int)msg.wParam;}
