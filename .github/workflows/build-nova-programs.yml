@@ -1,17 +1,13 @@
-name: Build Nova Programs
+name: Build Nova Boot Icon Changer
 
 on:
   workflow_dispatch:
   push:
     paths:
-      - "apps/nova-shell/**"
-      - "apps/nova-disk-management/**"
       - "apps/nova-boot-icon-changer/**"
       - ".github/workflows/build-nova-programs.yml"
   pull_request:
     paths:
-      - "apps/nova-shell/**"
-      - "apps/nova-disk-management/**"
       - "apps/nova-boot-icon-changer/**"
       - ".github/workflows/build-nova-programs.yml"
 
@@ -20,47 +16,40 @@ permissions:
 
 jobs:
   build:
-    name: Build Nova desktop components
+    name: Build the only Nova application
     runs-on: windows-2022
-    timeout-minutes: 60
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
-      - name: Build Nova desktop and utilities
+      - name: Build Boot Icon Changer
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $projects = @("nova-shell", "nova-disk-management", "nova-boot-icon-changer")
+          cmake -S apps/nova-boot-icon-changer -B build/nova-boot-icon-changer -A x64
+          if ($LASTEXITCODE -ne 0) { throw "Configure failed." }
+          cmake --build build/nova-boot-icon-changer --config Release --parallel
+          if ($LASTEXITCODE -ne 0) { throw "Build failed." }
+          $exe = Get-ChildItem build/nova-boot-icon-changer -Filter nova-boot-icon-changer.exe -File -Recurse |
+            Where-Object { $_.FullName -match '[\\/]Release[\\/]' } | Select-Object -First 1
+          if (-not $exe) { throw "Boot Icon Changer executable was not produced." }
           New-Item -ItemType Directory -Force dist | Out-Null
-          foreach ($name in $projects) {
-            cmake -S "apps/$name" -B "build/$name" -A x64
-            if ($LASTEXITCODE -ne 0) { throw "Configure failed: $name" }
-            cmake --build "build/$name" --config Release --parallel
-            if ($LASTEXITCODE -ne 0) { throw "Build failed: $name" }
-            $exe = Get-ChildItem "build/$name" -Filter "$name.exe" -File -Recurse |
-              Where-Object { $_.FullName -match '[\\/]Release[\\/]' } | Select-Object -First 1
-            if (-not $exe) { throw "Missing executable: $name.exe" }
-            Copy-Item $exe.FullName "dist/$name.exe" -Force
-          }
-          if ((Get-ChildItem dist -Filter *.exe).Count -ne 3) { throw "Expected exactly 3 executables." }
+          Copy-Item $exe.FullName dist/nova-boot-icon-changer.exe -Force
       - uses: actions/upload-artifact@v4
         with:
-          name: nova-desktop-components-windows-x64
-          path: dist/*.exe
+          name: nova-boot-icon-changer-windows-x64
+          path: dist/nova-boot-icon-changer.exe
           if-no-files-found: error
           retention-days: 30
-      - name: Publish direct executable downloads
+      - name: Publish direct executable download
         if: github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: nova-desktop-build-${{ github.run_number }}
-          name: Nova Desktop Build ${{ github.run_number }}
-          body: "Nova desktop shell and utility executables. Download each EXE directly."
+          tag_name: nova-boot-icon-changer-${{ github.run_number }}
+          name: Nova Boot Icon Changer ${{ github.run_number }}
+          body: "The only standalone Nova application."
           prerelease: true
           make_latest: false
-          files: |
-            dist/nova-shell.exe
-            dist/nova-disk-management.exe
-            dist/nova-boot-icon-changer.exe
+          files: dist/nova-boot-icon-changer.exe
