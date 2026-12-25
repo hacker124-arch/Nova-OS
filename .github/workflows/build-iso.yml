@@ -88,11 +88,12 @@ jobs:
       - name: Install build tools
         shell: pwsh
         run: |
-          choco install ninja 7zip -y --no-progress
+          choco install ninja 7zip m4 -y --no-progress
           ninja --version
           $ninja = (Get-Command ninja -ErrorAction Stop).Source
           "NINJA_EXE=$ninja" | Add-Content $env:GITHUB_ENV
           7z
+          m4 --version
 
       - name: Install Flex and Bison
         shell: pwsh
