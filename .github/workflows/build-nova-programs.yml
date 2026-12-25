@@ -36,7 +36,7 @@ jobs:
         with:
           arch: x64
 
-      - name: Configure and build every Nova application
+      - name: Configure, build, and collect all Nova applications
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
@@ -51,9 +51,7 @@ jobs:
           foreach ($project in $projects) {
             $source = "apps/$($project.Name)"
             $build = "build/$($project.Name)"
-            if (-not (Test-Path "$source/CMakeLists.txt")) {
-              throw "Missing CMake project: $source"
-            }
+            if (-not (Test-Path "$source/CMakeLists.txt")) { throw "Missing CMake project: $source" }
             Write-Host "=== Configure $($project.Name) ==="
             cmake -S $source -B $build -A x64
             if ($LASTEXITCODE -ne 0) { throw "CMake configure failed: $($project.Name)" }
@@ -63,26 +61,33 @@ jobs:
             $exe = Get-ChildItem $build -Filter "$($project.Target).exe" -File -Recurse |
               Where-Object { $_.FullName -match "[\\/]Release[\\/]" } |
               Select-Object -First 1
-            if (-not $exe) {
-              $exe = Get-ChildItem $build -Filter "*.exe" -File -Recurse |
-                Where-Object { $_.FullName -match "[\\/]Release[\\/]" } |
-                Select-Object -First 1
-            }
             if (-not $exe) { throw "No Release executable found for $($project.Name)" }
             Copy-Item $exe.FullName "dist/$($project.Name).exe" -Force
             Write-Host "Verified: dist/$($project.Name).exe"
           }
+          $built = @(Get-ChildItem dist -Filter "*.exe" -File)
+          if ($built.Count -ne 5) { throw "Expected 5 Nova executables, found $($built.Count)." }
           Get-ChildItem dist -Filter "*.exe" | Format-Table Name,Length
 
-      - name: Publish individual EXE downloads (no ZIP package)
+      - name: Upload all five programs as one artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: nova-programs-windows-x64
+          path: dist/*.exe
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+      - name: Publish raw EXE release downloads
         if: github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: nova-programs-build-${{ github.run_number }}
           name: Nova Programs Build ${{ github.run_number }}
           body: |
-            Individually downloadable Windows x64 Nova application executables.
-            These are raw .exe files, not a ZIP bundle.
+            Five individually downloadable Windows x64 Nova application executables.
+            Download the .exe files directly. No ZIP package is published as a release asset.
+            The Actions artifact named nova-programs-windows-x64 contains all five executables together.
             Build source: ${{ github.sha }}
           prerelease: true
           make_latest: false
