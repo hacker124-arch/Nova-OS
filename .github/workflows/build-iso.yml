@@ -5,10 +5,16 @@ on:
   push:
     paths:
       - ".github/workflows/build-iso.yml"
+      - "apps/nova-shell/**"
+      - "apps/nova-disk-management/**"
+      - "apps/nova-boot-icon-changer/**"
       - "README.md"
   pull_request:
     paths:
       - ".github/workflows/build-iso.yml"
+      - "apps/nova-shell/**"
+      - "apps/nova-disk-management/**"
+      - "apps/nova-boot-icon-changer/**"
       - "README.md"
 
 permissions:
@@ -16,12 +22,27 @@ permissions:
 
 jobs:
   build:
-    name: Build ReactOS AMD64 boot ISO
+    name: Build Nova-integrated ReactOS AMD64 ISO
     runs-on: windows-2022
     timeout-minutes: 330
     steps:
       - name: Check out Nova OS
         uses: actions/checkout@v4
+
+      - name: Build Nova desktop shell and utilities
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          foreach ($name in @("nova-shell", "nova-disk-management", "nova-boot-icon-changer")) {
+            cmake -S "apps/$name" -B "build-nova/$name" -A x64
+            if ($LASTEXITCODE -ne 0) { throw "Nova configure failed: $name" }
+            cmake --build "build-nova/$name" --config Release --parallel
+            if ($LASTEXITCODE -ne 0) { throw "Nova build failed: $name" }
+            $exe = Get-ChildItem "build-nova/$name" -Filter "$name.exe" -File -Recurse |
+              Where-Object { $_.FullName -match '[\\/]Release[\\/]' } | Select-Object -First 1
+            if (-not $exe) { throw "Nova executable missing: $name.exe" }
+            Copy-Item $exe.FullName "build-nova/$name.exe" -Force
+          }
 
       - name: Check out pinned ReactOS source
         uses: actions/checkout@v4
@@ -29,6 +50,35 @@ jobs:
           repository: reactos/reactos
           ref: 1a3f374a7afc72d3ccccf9e5ee242532a747b69e
           path: reactos
+
+      - name: Integrate Nova shell into ReactOS boot image
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $bootdata = Join-Path $env:GITHUB_WORKSPACE "reactos\boot\bootdata"
+          foreach ($name in @("nova-shell", "nova-disk-management", "nova-boot-icon-changer")) {
+            Copy-Item "build-nova/$name.exe" (Join-Path $bootdata "$name.exe") -Force
+          }
+          $cmakeFile = Join-Path $bootdata "CMakeLists.txt"
+          $cmakeText = Get-Content $cmakeFile -Raw
+          if ($cmakeText -notmatch "nova-shell\.exe") {
+            $novaEntries = @'
+          # Nova OS desktop shell and utilities
+          add_cd_file(FILE ${CMAKE_CURRENT_SOURCE_DIR}/nova-shell.exe DESTINATION reactos/system32 NO_CAB FOR bootcd)
+          add_cd_file(FILE ${CMAKE_CURRENT_SOURCE_DIR}/nova-disk-management.exe DESTINATION reactos/system32 NO_CAB FOR bootcd)
+          add_cd_file(FILE ${CMAKE_CURRENT_SOURCE_DIR}/nova-boot-icon-changer.exe DESTINATION reactos/system32 NO_CAB FOR bootcd)
+          '@
+            Set-Content -Path $cmakeFile -Value ($cmakeText + "`n" + $novaEntries) -Encoding utf8
+          }
+          $hive = Join-Path $bootdata "hivedef.inf"
+          $hiveText = Get-Content $hive -Raw
+          $old = ';HKCU,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon","Shell",0x00020000,"%SystemRoot%\explorer.exe"'
+          $new = 'HKCU,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon","Shell",0x00020000,"%SystemRoot%\system32\nova-shell.exe"'
+          if (-not $hiveText.Contains($old)) { throw "Could not locate default Winlogon shell setting in hivedef.inf." }
+          $hiveText = $hiveText.Replace($old, $new)
+          Set-Content -Path $hive -Value $hiveText -Encoding utf8
+          if (-not (Select-String -Path $hive -Pattern 'system32\\nova-shell\.exe' -Quiet)) { throw "Nova shell registry integration was not applied." }
+          Write-Host "Nova shell and utilities registered for the ReactOS BootCD."
 
       - name: Set up MSVC x64
         uses: ilammy/msvc-dev-cmd@v1
@@ -53,30 +103,28 @@ jobs:
           $root = Join-Path $env:RUNNER_TEMP "flexbison"
           $flex = Get-ChildItem $root -File -Recurse | Where-Object { $_.Name -in @("flex.exe", "win_flex.exe") } | Select-Object -First 1
           $bison = Get-ChildItem $root -File -Recurse | Where-Object { $_.Name -in @("bison.exe", "win_bison.exe") } | Select-Object -First 1
-          if (-not $flex -or -not $bison) {
-            Get-ChildItem $root -File -Recurse | Select-Object -ExpandProperty FullName | Write-Host
-            throw "Could not locate Flex and Bison executables in the extracted archive."
-          }
-          $toolDirs = @($flex.DirectoryName, $bison.DirectoryName) | Select-Object -Unique
-          foreach ($dir in $toolDirs) { Add-Content $env:GITHUB_PATH $dir }
-          Write-Host "Flex: $($flex.FullName)"
-          Write-Host "Bison: $($bison.FullName)"
+          if (-not $flex -or -not $bison) { throw "Could not locate Flex and Bison." }
+          foreach ($dir in @($flex.DirectoryName, $bison.DirectoryName) | Select-Object -Unique) { Add-Content $env:GITHUB_PATH $dir }
 
       - name: Configure ReactOS AMD64
         shell: pwsh
         run: |
           $toolchain = Join-Path $env:GITHUB_WORKSPACE "reactos\toolchain-msvc.cmake"
-          if (-not (Test-Path $toolchain)) { throw "ReactOS MSVC toolchain file missing: $toolchain" }
-          if (-not (Test-Path $env:NINJA_EXE)) { throw "Ninja executable missing: $env:NINJA_EXE" }
+          if (-not (Test-Path $toolchain)) { throw "ReactOS MSVC toolchain file missing." }
           cmake -S reactos -B build -G Ninja -DCMAKE_TOOLCHAIN_FILE:FILEPATH="$toolchain" -DCMAKE_MAKE_PROGRAM:FILEPATH="$env:NINJA_EXE" -DARCH:STRING=amd64 -DCMAKE_BUILD_TYPE=Debug -DDLL_EXPORT_VERSION=0x502 -DENABLE_ROSTESTS=1 -DENABLE_ROSAPPS=1
+          if ($LASTEXITCODE -ne 0) { throw "ReactOS configure failed." }
 
       - name: Build ReactOS
         shell: pwsh
-        run: cmake --build build -- -k0
+        run: |
+          cmake --build build -- -k0
+          if ($LASTEXITCODE -ne 0) { throw "ReactOS build failed." }
 
-      - name: Create bootable ISO
+      - name: Create Nova OS bootable ISO
         shell: pwsh
-        run: cmake --build build --target bootcd
+        run: |
+          cmake --build build --target bootcd
+          if ($LASTEXITCODE -ne 0) { throw "BootCD packaging failed." }
 
       - name: Verify ISO and create SHA256
         shell: pwsh
@@ -87,7 +135,7 @@ jobs:
           "ISO_PATH=$($iso.FullName)" | Add-Content $env:GITHUB_ENV
           "ISO_DIR=$($iso.DirectoryName)" | Add-Content $env:GITHUB_ENV
 
-      - name: Upload ISO and checksum
+      - name: Upload Nova OS ISO and checksum
         uses: actions/upload-artifact@v4
         with:
           name: nova-os-amd64-iso
@@ -97,7 +145,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Upload build logs
+      - name: Upload build diagnostics
         if: always()
         uses: actions/upload-artifact@v4
         with:
