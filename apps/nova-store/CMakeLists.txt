@@ -1,6 +1,0 @@
-cmake_minimum_required(VERSION 3.20)
-project(NovaStore LANGUAGES CXX)
-add_executable(nova-store WIN32 main.cpp)
-target_compile_features(nova-store PRIVATE cxx_std_17)
-target_compile_definitions(nova-store PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-target_link_libraries(nova-store PRIVATE user32 comctl32 gdi32)
