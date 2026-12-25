@@ -48,11 +48,17 @@ jobs:
           $archive = Join-Path $env:RUNNER_TEMP "flexbison.7z"
           Invoke-WebRequest "https://svn.reactos.org/storage/vperevertkin/flexbison.7z" -OutFile $archive
           7z x $archive "-o$env:RUNNER_TEMP\flexbison" -y
-          $bin = Get-ChildItem "$env:RUNNER_TEMP\flexbison" -Directory -Recurse |
-            Where-Object { (Test-Path (Join-Path $_.FullName "flex.exe")) -and (Test-Path (Join-Path $_.FullName "bison.exe")) } |
-            Select-Object -First 1
-          if (-not $bin) { throw "Could not locate flex.exe and bison.exe." }
-          Add-Content $env:GITHUB_PATH $bin.FullName
+          $root = Join-Path $env:RUNNER_TEMP "flexbison"
+          $flex = Get-ChildItem $root -File -Recurse | Where-Object { $_.Name -in @("flex.exe", "win_flex.exe") } | Select-Object -First 1
+          $bison = Get-ChildItem $root -File -Recurse | Where-Object { $_.Name -in @("bison.exe", "win_bison.exe") } | Select-Object -First 1
+          if (-not $flex -or -not $bison) {
+            Get-ChildItem $root -File -Recurse | Select-Object -ExpandProperty FullName | Write-Host
+            throw "Could not locate Flex and Bison executables in the extracted archive."
+          }
+          $toolDirs = @($flex.DirectoryName, $bison.DirectoryName) | Select-Object -Unique
+          foreach ($dir in $toolDirs) { Add-Content $env:GITHUB_PATH $dir }
+          Write-Host "Flex: $($flex.FullName)"
+          Write-Host "Bison: $($bison.FullName)"
 
       - name: Configure ReactOS AMD64
         shell: pwsh
