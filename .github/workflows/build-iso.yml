@@ -103,8 +103,15 @@ jobs:
           $root = Join-Path $env:RUNNER_TEMP "flexbison"
           $flex = Get-ChildItem $root -File -Recurse | Where-Object { $_.Name -in @("flex.exe", "win_flex.exe") } | Select-Object -First 1
           $bison = Get-ChildItem $root -File -Recurse | Where-Object { $_.Name -in @("bison.exe", "win_bison.exe") } | Select-Object -First 1
-          if (-not $flex -or -not $bison) { throw "Could not locate Flex and Bison." }
+          $m4 = Get-ChildItem $root -Filter "m4sugar.m4" -File -Recurse | Select-Object -First 1
+          if (-not $flex -or -not $bison -or -not $m4) { throw "Flex/Bison executable or Bison m4 support files are missing." }
+          # This bundled Bison build has a RosBE data directory compiled into it.
+          $bisonData = Split-Path $m4.DirectoryName -Parent
+          $rosbeData = "C:\build\RosBE\share\bison"
+          New-Item -ItemType Directory -Force -Path $rosbeData | Out-Null
+          Copy-Item (Join-Path $bisonData "*") $rosbeData -Recurse -Force
           foreach ($dir in @($flex.DirectoryName, $bison.DirectoryName) | Select-Object -Unique) { Add-Content $env:GITHUB_PATH $dir }
+          if (-not (Test-Path "C:\build\RosBE\share\bison\m4sugar\m4sugar.m4")) { throw "Bison support files were not installed at the expected RosBE path." }
 
       - name: Configure ReactOS AMD64
         shell: pwsh
