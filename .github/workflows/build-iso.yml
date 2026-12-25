@@ -1,0 +1,99 @@
+name: Build Nova OS ISO
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/build-iso.yml"
+      - "README.md"
+  pull_request:
+    paths:
+      - ".github/workflows/build-iso.yml"
+      - "README.md"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build ReactOS AMD64 boot ISO
+    runs-on: windows-2022
+    timeout-minutes: 330
+    steps:
+      - name: Check out Nova OS
+        uses: actions/checkout@v4
+
+      - name: Check out pinned ReactOS source
+        uses: actions/checkout@v4
+        with:
+          repository: reactos/reactos
+          ref: 1a3f374a7afc72d3ccccf9e5ee242532a747b69e
+          path: reactos
+
+      - name: Set up MSVC x64
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+          toolset: 14.3
+
+      - name: Install build tools
+        shell: pwsh
+        run: |
+          choco install ninja 7zip -y --no-progress
+          ninja --version
+          7z
+
+      - name: Install Flex and Bison
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP "flexbison.7z"
+          Invoke-WebRequest "https://svn.reactos.org/storage/vperevertkin/flexbison.7z" -OutFile $archive
+          7z x $archive "-o$env:RUNNER_TEMP\flexbison" -y
+          $bin = Get-ChildItem "$env:RUNNER_TEMP\flexbison" -Directory -Recurse |
+            Where-Object { (Test-Path (Join-Path $_.FullName "flex.exe")) -and (Test-Path (Join-Path $_.FullName "bison.exe")) } |
+            Select-Object -First 1
+          if (-not $bin) { throw "Could not locate flex.exe and bison.exe." }
+          Add-Content $env:GITHUB_PATH $bin.FullName
+
+      - name: Configure ReactOS AMD64
+        shell: pwsh
+        run: |
+          cmake -S reactos -B build -G Ninja -DCMAKE_TOOLCHAIN_FILE:FILEPATH=reactos/toolchain-msvc.cmake -DARCH:STRING=amd64 -DCMAKE_BUILD_TYPE=Debug -DDLL_EXPORT_VERSION=0x502 -DENABLE_ROSTESTS=1 -DENABLE_ROSAPPS=1
+
+      - name: Build ReactOS
+        shell: pwsh
+        run: cmake --build build -- -k0
+
+      - name: Create bootable ISO
+        shell: pwsh
+        run: cmake --build build --target bootcd
+
+      - name: Verify ISO and create SHA256
+        shell: pwsh
+        run: |
+          $iso = Get-ChildItem build -Filter bootcd.iso -Recurse | Select-Object -First 1
+          if (-not $iso) { throw "bootcd.iso was not produced." }
+          Get-FileHash $iso.FullName -Algorithm SHA256 | ForEach-Object { "$($_.Hash)  bootcd.iso" } | Set-Content "$($iso.DirectoryName)\bootcd.iso.sha256"
+          "ISO_PATH=$($iso.FullName)" | Add-Content $env:GITHUB_ENV
+          "ISO_DIR=$($iso.DirectoryName)" | Add-Content $env:GITHUB_ENV
+
+      - name: Upload ISO and checksum
+        uses: actions/upload-artifact@v4
+        with:
+          name: nova-os-amd64-iso
+          path: |
+            ${{ env.ISO_PATH }}
+            ${{ env.ISO_DIR }}/bootcd.iso.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload build logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nova-os-iso-build-logs
+          path: |
+            build/CMakeCache.txt
+            build/build.ninja
+          if-no-files-found: ignore
+          retention-days: 14
