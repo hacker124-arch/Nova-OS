@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
 project(NovaTerminal LANGUAGES CXX)
-add_executable(nova-terminal main.cpp)
+add_executable(nova-terminal WIN32 main.cpp)
 target_compile_features(nova-terminal PRIVATE cxx_std_17)
-target_compile_definitions(nova-terminal PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+target_compile_definitions(nova-terminal PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)\ntarget_link_libraries(nova-terminal PRIVATE user32 gdi32)
