@@ -2,6 +2,8 @@
 #define _UNICODE
 #include <windows.h>
 #include <shellapi.h>
+#include <windowsx.h>
+#include <cwchar>
 #include <string>
 static bool g_startOpen=false;
 static const COLORREF BG=RGB(38,40,44), PANEL=RGB(51,54,59), HOVER=RGB(65,68,74), FG=RGB(242,243,245), MUTED=RGB(177,181,188);
