@@ -40,6 +40,8 @@ jobs:
         run: |
           choco install ninja 7zip -y --no-progress
           ninja --version
+          $ninja = (Get-Command ninja -ErrorAction Stop).Source
+          "NINJA_EXE=$ninja" | Add-Content $env:GITHUB_ENV
           7z
 
       - name: Install Flex and Bison
@@ -63,7 +65,10 @@ jobs:
       - name: Configure ReactOS AMD64
         shell: pwsh
         run: |
-          cmake -S reactos -B build -G Ninja -DCMAKE_TOOLCHAIN_FILE:FILEPATH=reactos/toolchain-msvc.cmake -DARCH:STRING=amd64 -DCMAKE_BUILD_TYPE=Debug -DDLL_EXPORT_VERSION=0x502 -DENABLE_ROSTESTS=1 -DENABLE_ROSAPPS=1
+          $toolchain = Join-Path $env:GITHUB_WORKSPACE "reactos\toolchain-msvc.cmake"
+          if (-not (Test-Path $toolchain)) { throw "ReactOS MSVC toolchain file missing: $toolchain" }
+          if (-not (Test-Path $env:NINJA_EXE)) { throw "Ninja executable missing: $env:NINJA_EXE" }
+          cmake -S reactos -B build -G Ninja -DCMAKE_TOOLCHAIN_FILE:FILEPATH="$toolchain" -DCMAKE_MAKE_PROGRAM:FILEPATH="$env:NINJA_EXE" -DARCH:STRING=amd64 -DCMAKE_BUILD_TYPE=Debug -DDLL_EXPORT_VERSION=0x502 -DENABLE_ROSTESTS=1 -DENABLE_ROSAPPS=1
 
       - name: Build ReactOS
         shell: pwsh
