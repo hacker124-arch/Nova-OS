@@ -4,6 +4,7 @@
 #include <cstdlib>
 int main(){
  SetConsoleTitleW(L"Nova Terminal");
+ HWND console=GetConsoleWindow();if(console){RECT r{};GetWindowRect(console,&r);SetWindowRgn(console,CreateRoundRectRgn(0,0,r.right-r.left+1,r.bottom-r.top+1,24,24),TRUE);}
  HANDLE out=GetStdHandle(STD_OUTPUT_HANDLE);
  SetConsoleTextAttribute(out,FOREGROUND_RED|FOREGROUND_GREEN|FOREGROUND_BLUE|FOREGROUND_INTENSITY|BACKGROUND_RED|BACKGROUND_GREEN|BACKGROUND_BLUE);
  std::wcout<<L"Nova Terminal 0.1\nNova OS command interface\nType 'help' for built-in commands.\n\n";
