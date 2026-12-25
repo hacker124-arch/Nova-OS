@@ -111,6 +111,8 @@ jobs:
           New-Item -ItemType Directory -Force -Path $rosbeData | Out-Null
           Copy-Item (Join-Path $bisonData "*") $rosbeData -Recurse -Force
           foreach ($dir in @($flex.DirectoryName, $bison.DirectoryName) | Select-Object -Unique) { Add-Content $env:GITHUB_PATH $dir }
+          # Override the data directory compiled into this legacy Bison binary.
+          "BISON_PKGDATADIR=$bisonData" | Add-Content $env:GITHUB_ENV
           if (-not (Test-Path "C:\build\RosBE\share\bison\m4sugar\m4sugar.m4")) { throw "Bison support files were not installed at the expected RosBE path." }
 
       - name: Configure ReactOS AMD64
