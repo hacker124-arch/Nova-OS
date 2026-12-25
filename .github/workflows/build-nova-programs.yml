@@ -5,16 +5,12 @@ on:
   push:
     paths:
       - "apps/nova-shell/**"
-      - "apps/nova-terminal/**"
-      - "apps/nova-store/**"
       - "apps/nova-disk-management/**"
       - "apps/nova-boot-icon-changer/**"
       - ".github/workflows/build-nova-programs.yml"
   pull_request:
     paths:
       - "apps/nova-shell/**"
-      - "apps/nova-terminal/**"
-      - "apps/nova-store/**"
       - "apps/nova-disk-management/**"
       - "apps/nova-boot-icon-changer/**"
       - ".github/workflows/build-nova-programs.yml"
@@ -23,77 +19,48 @@ permissions:
   contents: write
 
 jobs:
-  build-all-programs:
-    name: Build all Nova applications
+  build:
+    name: Build Nova desktop components
     runs-on: windows-2022
-    timeout-minutes: 90
+    timeout-minutes: 60
     steps:
-      - name: Check out Nova OS
-        uses: actions/checkout@v4
-
-      - name: Set up MSVC x64
-        uses: ilammy/msvc-dev-cmd@v1
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
-
-      - name: Configure, build, and collect all Nova applications
+      - name: Build Nova desktop and utilities
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $projects = @(
-            @{ Name = "nova-shell"; Target = "nova-shell" },
-            @{ Name = "nova-terminal"; Target = "nova-terminal" },
-            @{ Name = "nova-store"; Target = "nova-store" },
-            @{ Name = "nova-disk-management"; Target = "nova-disk-management" },
-            @{ Name = "nova-boot-icon-changer"; Target = "nova-boot-icon-changer" }
-          )
-          New-Item -ItemType Directory -Force -Path "dist" | Out-Null
-          foreach ($project in $projects) {
-            $source = "apps/$($project.Name)"
-            $build = "build/$($project.Name)"
-            if (-not (Test-Path "$source/CMakeLists.txt")) { throw "Missing CMake project: $source" }
-            Write-Host "=== Configure $($project.Name) ==="
-            cmake -S $source -B $build -A x64
-            if ($LASTEXITCODE -ne 0) { throw "CMake configure failed: $($project.Name)" }
-            Write-Host "=== Build $($project.Name) ==="
-            cmake --build $build --config Release --parallel
-            if ($LASTEXITCODE -ne 0) { throw "Build failed: $($project.Name)" }
-            $exe = Get-ChildItem $build -Filter "$($project.Target).exe" -File -Recurse |
-              Where-Object { $_.FullName -match "[\\/]Release[\\/]" } |
-              Select-Object -First 1
-            if (-not $exe) { throw "No Release executable found for $($project.Name)" }
-            Copy-Item $exe.FullName "dist/$($project.Name).exe" -Force
-            Write-Host "Verified: dist/$($project.Name).exe"
+          $projects = @("nova-shell", "nova-disk-management", "nova-boot-icon-changer")
+          New-Item -ItemType Directory -Force dist | Out-Null
+          foreach ($name in $projects) {
+            cmake -S "apps/$name" -B "build/$name" -A x64
+            if ($LASTEXITCODE -ne 0) { throw "Configure failed: $name" }
+            cmake --build "build/$name" --config Release --parallel
+            if ($LASTEXITCODE -ne 0) { throw "Build failed: $name" }
+            $exe = Get-ChildItem "build/$name" -Filter "$name.exe" -File -Recurse |
+              Where-Object { $_.FullName -match '[\\/]Release[\\/]' } | Select-Object -First 1
+            if (-not $exe) { throw "Missing executable: $name.exe" }
+            Copy-Item $exe.FullName "dist/$name.exe" -Force
           }
-          $built = @(Get-ChildItem dist -Filter "*.exe" -File)
-          if ($built.Count -ne 5) { throw "Expected 5 Nova executables, found $($built.Count)." }
-          Get-ChildItem dist -Filter "*.exe" | Format-Table Name,Length
-
-      - name: Upload all five programs as one artifact
-        uses: actions/upload-artifact@v4
+          if ((Get-ChildItem dist -Filter *.exe).Count -ne 3) { throw "Expected exactly 3 executables." }
+      - uses: actions/upload-artifact@v4
         with:
-          name: nova-programs-windows-x64
+          name: nova-desktop-components-windows-x64
           path: dist/*.exe
           if-no-files-found: error
-          compression-level: 0
           retention-days: 30
-
-      - name: Publish raw EXE release downloads
+      - name: Publish direct executable downloads
         if: github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: nova-programs-build-${{ github.run_number }}
-          name: Nova Programs Build ${{ github.run_number }}
-          body: |
-            Five individually downloadable Windows x64 Nova application executables.
-            Download the .exe files directly. No ZIP package is published as a release asset.
-            The Actions artifact named nova-programs-windows-x64 contains all five executables together.
-            Build source: ${{ github.sha }}
+          tag_name: nova-desktop-build-${{ github.run_number }}
+          name: Nova Desktop Build ${{ github.run_number }}
+          body: "Nova desktop shell and utility executables. Download each EXE directly."
           prerelease: true
           make_latest: false
           files: |
             dist/nova-shell.exe
-            dist/nova-terminal.exe
-            dist/nova-store.exe
             dist/nova-disk-management.exe
             dist/nova-boot-icon-changer.exe
