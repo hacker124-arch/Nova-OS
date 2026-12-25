@@ -5,9 +5,11 @@
 static const wchar_t* CLASS_NAME=L"NovaShellWindow";
 static HBRUSH bgBrush=nullptr;
 static void roundControl(HWND h,int radius=12){RECT r{};GetWindowRect(h,&r);int w=r.right-r.left,hh=r.bottom-r.top;HRGN region=CreateRoundRectRgn(0,0,w+1,hh+1,radius*2,radius*2);SetWindowRgn(h,region,TRUE);}
+static void applyWindowCorners(HWND w,int radius=18){RECT r{};GetWindowRect(w,&r);int width=r.right-r.left,height=r.bottom-r.top;HRGN region=CreateRoundRectRgn(0,0,width+1,height+1,radius*2,radius*2);SetWindowRgn(w,region,TRUE);}
 static void launch(const wchar_t* app){ShellExecuteW(nullptr,L"open",app,nullptr,nullptr,SW_SHOWNORMAL);}
 static LRESULT CALLBACK WindowProc(HWND w,UINT m,WPARAM wp,LPARAM lp){
  switch(m){
+ case WM_SIZE:applyWindowCorners(w,18);return 0;
  case WM_CREATE:{
   CreateWindowW(L"STATIC",L"NOVA OS",WS_CHILD|WS_VISIBLE,36,28,260,48,w,0,0,0);
   CreateWindowW(L"STATIC",L"Your desktop. Your space.",WS_CHILD|WS_VISIBLE,38,72,300,28,w,0,0,0);
@@ -24,4 +26,4 @@ static LRESULT CALLBACK WindowProc(HWND w,UINT m,WPARAM wp,LPARAM lp){
  case WM_DESTROY:PostQuitMessage(0);return 0;
  }return DefWindowProcW(w,m,wp,lp);
 }
-int WINAPI wWinMain(HINSTANCE h,HINSTANCE,PWSTR,int show){WNDCLASSW wc{};wc.lpfnWndProc=WindowProc;wc.hInstance=h;wc.lpszClassName=CLASS_NAME;wc.hCursor=LoadCursor(0,IDC_ARROW);wc.hbrBackground=CreateSolidBrush(RGB(42,44,48));RegisterClassW(&wc);HWND w=CreateWindowExW(0,CLASS_NAME,L"Nova OS | Desktop",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,660,390,0,0,h,0);if(!w)return 1;ShowWindow(w,show);MSG msg{};while(GetMessageW(&msg,0,0,0)>0){TranslateMessage(&msg);DispatchMessageW(&msg);}return (int)msg.wParam;}
+int WINAPI wWinMain(HINSTANCE h,HINSTANCE,PWSTR,int show){WNDCLASSW wc{};wc.lpfnWndProc=WindowProc;wc.hInstance=h;wc.lpszClassName=CLASS_NAME;wc.hCursor=LoadCursor(0,IDC_ARROW);wc.hbrBackground=CreateSolidBrush(RGB(42,44,48));RegisterClassW(&wc);HWND w=CreateWindowExW(0,CLASS_NAME,L"Nova OS | Desktop",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,660,390,0,0,h,0);if(!w)return 1;applyWindowCorners(w,18);ShowWindow(w,show);MSG msg{};while(GetMessageW(&msg,0,0,0)>0){TranslateMessage(&msg);DispatchMessageW(&msg);}return (int)msg.wParam;}
